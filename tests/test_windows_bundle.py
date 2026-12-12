@@ -62,6 +62,7 @@ class WindowsBundleTests(unittest.TestCase):
             spec = archive.read('packaging/pyinstaller/spike_detector.spec').decode()
             batch = archive.read('build_windows_uv.bat').decode()
             launcher = archive.read('spike_detector_launcher.py').decode()
+        self.assertIn("'backends': ['QtAgg', 'Agg', 'SVG', 'PDF']", spec)
         self.assertIn('COLLECT(', spec)
         self.assertIn("ASSETS / 'spike_detector.ico'", spec)
         self.assertIn("ASSETS / 'spike_detector.icns'", spec)

@@ -1,6 +1,6 @@
 # Build Spike Detector for Windows
 
-This source bundle contains Spike Detector GUI **3.6.41** and a one-click Windows builder. It does not contain an EXE or downloaded Python packages.
+This source bundle contains Spike Detector GUI **3.6.54** and a one-click Windows builder. It includes distinct markers for unavailable CS widths, cumulative multi-file CS/SS template loading, and SVG/PDF export backends. It does not contain an EXE or downloaded Python packages.
 
 1. Extract **all** files from `spike_detector_windows_build.zip` into one ordinary folder on a Windows PC. Do not run the batch file from inside the ZIP.
 2. Double-click `build_windows_uv.bat`. Keep the computer online during the first build. The batch file installs uv into the extracted folder if needed, then uv downloads Python 3.11 and Windows-compatible dependencies. A project-local `.venv` and `uv.lock` are created as part of that build.

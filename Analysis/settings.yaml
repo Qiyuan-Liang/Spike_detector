@@ -1,0 +1,276 @@
+schema_version: 1
+
+# Sensor comparison inputs are independent of data.experiment_folders.
+# Preserve the original ASAP5/ASAP7 paths; add the ASAP6 path when available.
+comparison:
+  sensors:
+    - {name: ASAP5, folders: ['/Volumes/T7 Shield/20260630_rep_ASAP5'], polarity: negative, color: '#19b5fe', enabled: true}
+    - {name: ASAP6, folders: [], polarity: positive, color: '#e76f51', enabled: true}
+    - {name: ASAP7y, folders: ['/Volumes/T7 Shield/20260630_rep_ASAP7'], polarity: negative, color: '#f1c40f', enabled: true}
+  spike_types: [SS, CS]
+  plot_style: bar_scatter       # bar_scatter | box | violin (bootstrap always bar_scatter)
+  p_value_test: ttest           # original two-sided overview: ttest | mannwhitney
+  datapoint_level: recording_cell # recording_cell | experiment | event
+  baseline_window_ms: 30.0
+  waveform_windows_ms: {SS: 30.0, CS: 30.0}
+  snr_noise_pre_ms: {SS: 50.0, CS: 150.0}
+  snr_noise_gap_ms: {SS: 5.0, CS: 20.0}
+  dot_size: 7.5
+  output_subfolder: comparison_figures
+  bootstrap:
+    n_resamples: 100000
+    seed: 19021
+    unit: recording_cell       # assumes different file/cell pairs are independent
+    # For repeated sessions/cells within a biological experiment, list each
+    # independent experiment folder separately and use unit: experiment.
+    direction: auto            # auto | greater | less, for second group minus first
+    # Explicit directions are genuine one-sided tests only if chosen in advance.
+    pairs: all                 # all, or e.g. [[ASAP5, ASAP7y]]
+    report: p_selection_adjusted # p_one_sided | p_selection_adjusted | p_holm
+    # auto doubles the selected one-sided tail. Holm across all tested panels
+    # is also exported; only report: p_holm includes that multiplicity correction.
+
+# Recording paths and per-notebook exclusions are selected inside each notebook.
+# Shared data settings below control observation bounds and session handling.
+data:
+  # Minimum source-recording exclusion before normalization, filtering, event
+  # rates, correlations, or other analysis; saved masks can exclude more.
+  analysis_initial_blank_ms: 150.0
+  analysis_final_blank_ms: 50.0
+  session_glob: spike_detection/*_analyzed.npz
+  recursive_fallback: true
+  strict_cell_names_within_experiment: true
+  pool_sessions_within_experiment: true
+  pooled_only_for_multiple_experiments: true
+  allow_ranked_pair_examples_when_pooled: true
+  ranked_pair_count: 5
+
+# Microzone inputs, scientific settings and search grids are notebook-local.
+
+synchrony:
+  metric: sttc                 # sttc | pearson
+  ss:
+    sttc_dt_ms: 1.0
+    pearson_bin_ms: 1.0        # intentionally matches the selected SS timescale
+    acg_bin_ms: 1
+    acg_window_ms: 100.0
+    ccg_bin_ms: 1
+    ccg_window_ms: 100.0
+  cs:
+    sttc_dt_ms: 10.0
+    pearson_bin_ms: 10.0       # intentionally matches the selected CS timescale
+    acg_bin_ms: 10.0
+    acg_window_ms: 500.0
+    ccg_bin_ms: 10.0
+    ccg_window_ms: 500.0
+  ccg:
+    normalization: probability # count | probability
+    smooth_sigma_bins: 1.0
+    panel_aspect: 1.2
+    max_columns: 3
+
+# Fixed image-plane axes for pooled PC-pair distance comparisons. Angles are
+# measured counterclockwise from +X, matching puff_CS_Vm.ipynb. Here 45° is
+# transverse/mediolateral (across the assumed microband), whereas 135° is
+# parasagittal (along it). These FOV labels are not anatomical registration.
+spatial_axes:
+  mediolateral_angle_deg: 45.0
+  parasagittal_angle_deg: 135.0
+
+# CCG display controls, independent of the scalar STTC/Pearson p/q tests below.
+# See spike_analysis/CCG_NULL_METHODS.md for assumptions and sensitivity checks.
+ccg_null:
+  enabled: true              # hide controls AND skip surrogate computation when false
+  spike_method: interval_jitter # interval_jitter | circular_shift | trial_shuffle
+  ss_interval_ms: 20.0       # FULL fixed interval width, not +/-20 ms
+  cs_interval_ms: 100.0      # FULL width; test sensitivity at 50 and 200 ms
+  n_surrogates: 200          # descriptive pointwise envelopes, not formal lag tests
+  seed: 123
+  show_envelope: true        # 95% pointwise band for individual pairs; pooled mean only
+  vm_method: trial_shuffle   # trial_shuffle | none (spike jitter is not valid for Vm)
+
+# Slow SS-rate co-modulation is intentionally separate from millisecond spike
+# synchrony. Counts are formed in non-overlapping bins and compared with Spearman rho.
+ss_rate_correlation:
+  enabled: true
+  method: spearman
+  bin_ms: 100.0
+  null_method: circular_shift
+  n_null_shuffles: 1000
+  minimum_shift_ms: 500.0
+
+# Multiscale CS timing model, mirroring the SS STTC association forest.
+# Use complete sessions because 5-s windows can contain too few CS events.
+# dt_ms is the STTC coincidence half-window, not a histogram bin width.
+cs_timing_modelling:
+  sttc_dt_ms: [10.0, 100.0, 1000.0]
+  ss_predictor_sttc_dt_ms: 1.0
+  minimum_session_duration_s: 9.0
+  minimum_sessions_per_pair: 3
+  minimum_cs_spikes_per_cell: 5
+  minimum_experiments_for_cluster_inference: 10
+
+significance:
+  enabled: true
+  null_method: jitter
+  n_null_shuffles: 1000
+  seed: 123
+  tail: two-sided              # two-sided | right | left
+  ss_jitter_ms: 25.0
+  cs_jitter_ms: 400.0
+  correction: bh_fdr
+  report: q                    # p | q
+  alpha: 0.05
+  show_on_matrices: true
+  show_on_pair_plots: true
+  minimum_display_value: 0.00001
+  display_significant_digits: 3
+
+events:
+  source: air_puff             # legacy default used by older notebooks
+  fixed_time_ms: 10000.0
+  behavior_csv_glob: "**/[Bb]ehavior/*.csv"
+  allow_manual_fallback: false
+  per_trial_synchrony_null: false # descriptive event-by-event STTC; pooled CCG has a separate formal test
+  compute_ccg_null_curves: false # event CCG surrogate curves are not displayed/exported by syn.ipynb
+  pooled_ccg_n_null_shuffles: 500 # pooled STTC/Pearson inference; p floor 1/501 (use 1000+ for final sensitivity)
+  minimum_separation_ms: 100.0
+  analysis_window_ms: [-1000.0, 1500.0]
+  plot_window_ms: [-1000.0, 1500.0]
+  ss:
+    peth_bin_ms: 10.0
+    peth_smoothing_ms: 0.0      # 0 disables smoothing
+    baseline_ms: [-400.0, -50.0]
+    response_ms: [50.0, 300.0]
+    synchrony_baseline_ms: [-300.0, -20.0]
+    synchrony_response_ms: [20.0, 300.0]
+  cs:
+    peth_bin_ms: 50.0
+    peth_smoothing_ms: 0.0      # 0 disables smoothing
+    baseline_ms: [-600.0, -100.0]
+    response_ms: [50.0, 500.0]
+    synchrony_baseline_ms: [-600.0, -50.0]
+    synchrony_response_ms: [50.0, 500.0]
+  vm:
+    peth_step_ms: 5.0
+    peth_smoothing_ms: 0.0      # 0 disables smoothing
+    baseline_ms: [-400.0, -50.0]
+    correlation_baseline_ms: [-400.0, -50.0]
+    correlation_response_ms: [50.0, 300.0]
+    display_inverted: true
+  locomotion:
+    enabled: true
+    per_trial_synchrony_null: false
+    compute_ccg_null_curves: false
+    pooled_ccg_n_null_shuffles: 500
+    threshold_cm_s: 0.3
+    min_rest_s: 0.5
+    min_run_s: 0.5
+    use_absolute_velocity: true
+    time_column_candidates: [Time_s, Time_ms, time_s, time_ms, time]
+    velocity_column_candidates: [Smoothed_Vel_cm_s, Velocity_cm_s, velocity_cm_s, speed_cm_s]
+    minimum_separation_ms: 100.0
+    analysis_window_ms: [-1000.0, 1500.0]
+    plot_window_ms: [-1000.0, 1500.0]
+    ss:
+      peth_bin_ms: 10.0
+      peth_smoothing_ms: 0.0
+      baseline_ms: [-600.0, -100.0]
+      response_ms: [0.0, 500.0]
+      synchrony_baseline_ms: [-550.0, -50.0]
+      synchrony_response_ms: [0.0, 500.0]
+    cs:
+      peth_bin_ms: 50.0
+      peth_smoothing_ms: 0.0
+      baseline_ms: [-600.0, -100.0]
+      response_ms: [0.0, 500.0]
+      synchrony_baseline_ms: [-600.0, -100.0]
+      synchrony_response_ms: [0.0, 500.0]
+    vm:
+      peth_step_ms: 5.0
+      peth_smoothing_ms: 0.0
+      baseline_ms: [-600.0, -100.0]
+      correlation_baseline_ms: [-600.0, -100.0]
+      correlation_response_ms: [0.0, 500.0]
+      display_inverted: true
+
+experimental_vm_ccg:
+  enabled: true
+  pre_ms: [-300.0, -50.0]      # shared by air puff and locomotion
+  post_ms: [50.0, 300.0]
+  max_lag_ms: 100.0           # retain >=150 ms overlap at the largest lag
+  step_ms: 2.0                # automatically coarsened for slower processed Vm
+  top_pairs: 6                # per event, ranked by mean pre/post zero-lag Pearson r
+  bootstrap_n: 200            # session-then-trial, descriptive pointwise 95% CI
+
+subthreshold:
+  highpass_enabled: true
+  highpass_cutoff_hz: 0.5
+  highpass_order: 2
+  spike_mask_ss_ms: [-2.0, 3.0]
+  spike_mask_cs_ms: [-8.0, 16.0]
+  interpolation: linear
+  lowpass_enabled: true
+  lowpass_cutoff_hz: 100.0
+  lowpass_order: 4
+  filter_padding_ms: 1000.0
+  downsample_enabled: true
+  downsample_target_hz: 500.0
+  event_normalization: session_median_dff
+  whole_recording_metrics: [pearson, spearman]
+  null_method: circular_shift
+  n_null_shuffles: 1000
+  minimum_shift_ms: 500.0
+
+colors:
+  ss: "#D55E00"
+  cs: "#009E73"
+  vm: "#4C72B0"
+  event: "#222222"             # legacy fallback
+  air_puff_event: "#222222"
+  locomotion_event: "#7A5195"
+  uncertainty_alpha: 0.25
+  matrices:
+    correlation: vlag
+    sequential: viridis
+    significance: Blues
+    correlation_vmin: -0.10
+    correlation_vmax: 0.10
+    correlation_center: 0.0
+
+plotting:
+  event_peth:
+    cs_cmap: rocket
+    vm_cmap: vlag
+    vm_limit_sd: 2.0
+    width_in: 5.4
+    height_in: 3.6
+  font_family: Arial
+  font_sizes:
+    title: 14
+    subtitle: 12
+    label: 10
+    note: 9
+    matrix_value: 9
+    matrix_stat: 7
+  figure_dpi: 120
+  export_dpi: 300
+  save_png: true
+  save_svg: true
+  svg_editable_text: true
+  show_top_spine: false
+  show_right_spine: false
+  major_tick_length: 5.0
+  minor_tick_length: 2.5
+  axis_line_width: 1.1
+  grid: false
+  distribution_plot: violin
+  default_panel_width_in: 3.4
+  default_panel_height_in: 3.0
+
+outputs:
+  folder_name: analysis_output
+  clear_notebook_output_on_run: true
+  export_tables: true
+  export_plots: true
+  table_preview_rows: 12

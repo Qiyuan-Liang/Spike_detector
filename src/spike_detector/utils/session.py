@@ -6,6 +6,11 @@ import pandas as pd
 from .validation import validate_time, validate_session
 
 
+def is_macos_metadata_file(path):
+    """AppleDouble sidecars share data-file extensions but only store metadata."""
+    return os.path.basename(os.fspath(path)).startswith('._')
+
+
 def is_excel_lock_file(path):
     """Excel owner files share the workbook extension but contain no trace data."""
     name = os.path.basename(os.fspath(path))
@@ -17,7 +22,7 @@ def _list_table_files_in_dir(folder_path):
     try:
         for name in os.listdir(folder_path):
             fp = os.path.join(folder_path, name)
-            if not os.path.isfile(fp) or is_excel_lock_file(fp):
+            if not os.path.isfile(fp) or is_excel_lock_file(fp) or is_macos_metadata_file(fp):
                 continue
             ext = os.path.splitext(name)[1].lower()
             if ext in {'.xlsx', '.csv'}:
@@ -149,6 +154,8 @@ def load_table_session_file(file_path, default_fs=1000.0, time_unit='auto'):
 
 
 def load_session_path(session_path, default_fs=1000.0, time_unit='auto'):
+    if is_macos_metadata_file(session_path):
+        raise ValueError('macOS metadata sidecar is not a recording; select the file without the ._ prefix.')
     if os.path.isfile(session_path):
         if session_path.lower().endswith('.npz'):
             with np.load(session_path, allow_pickle=True) as npz:

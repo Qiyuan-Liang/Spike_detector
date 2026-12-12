@@ -145,6 +145,27 @@ class SavedSessionTests(unittest.TestCase):
         self.win.load_saved_folder(self.root)
         self.assertTrue(self.win.data['results'])
 
+    def test_macos_sidecars_ignored_and_corrupt_npz_does_not_abort_folder(self):
+        metadata = self.archive.parent / ('._'+self.archive.name)
+        metadata.write_bytes(b'\x00\x05\x16\x07AppleDouble metadata')
+        labels_metadata = self.archive.parent / '._session_labels.npz'
+        labels_metadata.write_bytes(metadata.read_bytes())
+        broken = self.archive.parent / 'broken_analyzed.npz'
+        broken.write_bytes(b'this is not an NPZ archive')
+        folder, loaded, issues = load_saved_detection_folder(self.root)
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(len(issues), 1)
+        self.assertIn('broken_analyzed.npz', issues[0])
+        self.assertNotIn('._', issues[0])
+        self.assertTrue(metadata.exists())
+        with patch('spike_detector.gui._detect_cell', side_effect=AssertionError('must not detect')):
+            self.assertEqual(self.win.load_saved_folder(self.root), (1, 1))
+        only_metadata = self.root / 'metadata_only'
+        only_metadata.mkdir()
+        (only_metadata / '._session_analyzed.npz').write_bytes(metadata.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'No saved'):
+            load_saved_detection_folder(only_metadata)
+
     def test_async_load_reenables_gui_and_opens_detection_viewer(self):
         with (patch('spike_detector.gui.QFileDialog.getExistingDirectory',return_value=str(self.root)),
               patch.object(self.win,'open_detection_viewer') as opened,

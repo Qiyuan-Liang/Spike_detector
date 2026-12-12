@@ -2,6 +2,8 @@
 
 Detect complex spikes (CS) and simple spikes (SS) in voltage-imaging recordings of cerebellar Purkinje neurons. The desktop GUI supports threshold detection, template matching, cell-specific automatic templates, manual labels, batch processing and spike statistics.
 
+Current source: **GUI 3.6.54**, shared analysis **1.0.91**, microzone **1.0.18**. Source updates can be newer than packaged releases.
+
 ## Install And Run
 
 Download the [latest release](https://github.com/Qiyuan-Liang/Spike_detector/releases/latest) for the packaged macOS ARM64 app or Windows build bundle. The Windows ZIP contains source and a one-click builder, rather than a prebuilt EXE. Locally built macOS apps are not Apple-notarized.
@@ -43,7 +45,7 @@ Use **Run polarity-reversed control** to inspect matches in the opposite directi
 
 **Threshold** detects peaks in the separately filtered CS and SS traces using a robust MAD-based noise estimate. CS events are detected and quality-checked first; accepted CS define the SS exclusion windows. SS detection then applies its own cutoff, spacing and shared QC. Set a type's threshold to zero to disable it; exports retain both types with empty arrays for the disabled one.
 
-**Template Matching** compares moving trace windows with loaded CS/SS template banks. **Amplitude-fit LLR (Gaussian)** fits template amplitude under a Gaussian noise model. Its GUI cutoff is matched response divided by the estimated noise scale, not a posterior spike probability or calibrated significance level. **Normalized Similarity** compares waveform shape. **Positive-core LLR (experimental)** changes SS matching to positive weights in a central 3-ms template core; it discards negative template lobes and therefore some waveform information. Check this experimental option against independent labels.
+**Template Matching** compares moving trace windows with loaded CS/SS template banks. **Load CS templates** and **Load SS templates** accept multiple NPZ files (Ctrl/Command-click or Shift-click). Each load adds to the chosen bank; duplicate files are ignored, and **Clear** empties both banks. **Amplitude-fit LLR (Gaussian)** fits template amplitude under a Gaussian noise model. Its GUI cutoff is matched response divided by the estimated noise scale, not a posterior spike probability or calibrated significance level. **Normalized Similarity** compares waveform shape. **Positive-core LLR (experimental)** changes SS matching to positive weights in a central 3-ms template core; it discards negative template lobes and therefore some waveform information. Check this experimental option against independent labels.
 
 **Combo** runs threshold seeds → temporary templates → template matching. It learns aligned, normalized templates separately for each cell/session, requiring at least three clean seeds per type. The Threshold tab controls seed selection; Template Matching controls the final pass, which can recover events below the seed cutoff. If seeds are insufficient, a loaded bank supplies the fallback; otherwise that type has no available template. Zero seed threshold disables seed collection for that type, but an available loaded bank can still detect it.
 
@@ -67,13 +69,13 @@ Fresh/reset defaults include:
 
 Change spacing and CS-related SS exclusions in **Advanced Settings**. Template windows touching excluded samples are also rejected, so their effective excluded region can extend beyond the requested interval. Existing saved settings remain authoritative until changed or reset.
 
-**Spike QC** applies amplitude SNR and minimum/maximum FWHM limits in all detection modes. Unmeasurable widths remain marked uncertain and are retained; finite widths outside enabled limits are rejected. FWHM summaries omit uncertain widths. Detection cutoffs, amplitude SNR, and waveform width are different measurements: tune them separately. Validate sensitivity and false positives with independent manual labels across quiet periods, bursts and cells; attractive waveforms or larger event counts alone do not establish accuracy.
+**Spike QC** applies amplitude SNR and minimum/maximum FWHM limits in all detection modes. Unmeasurable widths remain marked uncertain and are retained; finite widths outside enabled limits are rejected. FWHM summaries omit uncertain widths. In the Detection Viewer, green bars span measured CS FWHM; hollow green diamonds mark events with unavailable widths. Detection cutoffs, amplitude SNR, and waveform width are different measurements: tune them separately. Validate sensitivity and false positives with independent manual labels across quiet periods, bursts and cells; attractive waveforms or larger event counts alone do not establish accuracy.
 
 ## Statistics
 
 Choose **Path → Session → Cell** to pool the desired records. Pooling never forms spike pairs across different cells or sessions. **Distribution bins** controls histogram resolution; all statistics controls are saved with the configuration.
 
-Page 1 shows CS and SS waveforms, ACG, FWHM, amplitude SNR, instantaneous rate and summaries. ACGs show conditional spike rate in Hz, with recording-edge and observation-mask exposure correction and self-pairs excluded. Their half-window/bin defaults are CS 1000/10 ms and SS 100/1 ms.
+Page 1 shows CS and SS waveforms, ACG, FWHM, amplitude SNR, instantaneous rate and summaries. ACGs show conditional spike rate in Hz, with recording-edge and observation-mask exposure correction and self-pairs excluded. Their half-window/bin defaults are CS 1000/10 ms and SS 100/1 ms. For coarsely sampled recordings, choose bins that span a whole number of sampling intervals: for example, 4.2 ms for 0.84-ms frames. Mismatched fine bins can create artificial repeating ACG peaks.
 
 ![Statistics overview](docs/gui/statistics-overview.png)
 
@@ -90,7 +92,7 @@ Click **Next Page** for SS above CS, each with local CV2, spike dF/F and paired 
 
 ## Files, Settings And Manual Labels
 
-Inputs are CSV/XLSX tables with time in the first column and cells in subsequent columns, or supported saved NPZ recordings. Time units are inferred and reported. Auxiliary coordinate/time-offset tables, Excel lock files and malformed recordings are skipped. Invalid timestamps, nonfinite traces or filter bands above Nyquist require correction before detection.
+Inputs are CSV/XLSX tables with time in the first column and cells in subsequent columns, or supported saved NPZ recordings. Time units are inferred and reported. Auxiliary coordinate/time-offset tables, Excel lock files, macOS `._` metadata sidecars and malformed recordings are skipped. Invalid timestamps, nonfinite traces or filter bands above Nyquist require correction before detection.
 
 Initial/final blanks are excluded before preprocessing, noise estimation, detection and statistics. Rolling averages smooth blanked segments separately for display, without letting their artifacts enter the observed trace. New views start after the initial blank. Raw acquisition samples remain archived, so downstream analysis must respect `analysis_valid_mask`.
 
@@ -99,6 +101,38 @@ With **Save** enabled, each recording's `spike_detection/` folder receives `SESS
 **Load Session** restores archived traces, events and run settings; switching sessions follows their saved configuration. Changing controls prepares a new run and does not alter archived detections. **Load Settings** changes configuration without loading events. Saved template paths must remain accessible when moving configurations between computers. Reset is inside Advanced Settings.
 
 For manual work, click **Select As** and choose **CS template**, **SS template** or **Spike label**. Template selection collects waveform examples. Spike label mode starts empty or reopens existing manual labels: left-click adds SS, Control+left-click adds CS, and right-click removes the nearest selection. Selections remain associated with their original cell/session as you navigate. **Save Labels** writes `SESSION_labels.npz` in the detection-result format and makes the labels available to Statistics. Labels are marked partial; an unlabelled time is not automatically a confirmed negative.
+
+## Analysis Workflows
+
+Install notebook dependencies with `pip install -e ".[notebooks]"`, then open the notebooks in `Analysis/` from the project checkout. Set recording paths in each notebook's first settings cell. Paths to external drives and saved output previews are examples; the source recordings and generated result banks are not included.
+
+| Notebook | Main use |
+| --- | --- |
+| [syn.ipynb](Analysis/syn.ipynb) | Integrated SS/CS synchrony, ACG/CCG, null tests and peri-event spike/Vm responses. |
+| [Pool_syn.ipynb](Analysis/Pool_syn.ipynb) | Experiment-level pooled coupling, spatial associations and model summaries; inputs are `EXPERIMENT_PATHS`. |
+| [subthreshold.ipynb](Analysis/subthreshold.ipynb) | Trace extraction and preprocessing QC, shared with syn. |
+| [bistability.ipynb](Analysis/bistability.ipynb), [bistability_gaussian.ipynb](Analysis/bistability_gaussian.ipynb) | Adaptive and Gaussian state decoders, state durations, SS rates and matched puff/CS controls. Each notebook owns its settings. |
+| [microzone.ipynb](Analysis/microzone.ipynb) | Single-experiment CS/Vm coupling, clustering and spatial maps. |
+| [explore_microzone.ipynb](Analysis/explore_microzone.ipynb) | Recording-bank method comparisons, QC and behavioral responses. |
+
+`compare.ipynb`, `Bleaching.ipynb` and `dual_cell_glm_poisson.ipynb` provide sensor/amplitude, bleaching and paired-cell model workflows.
+
+Shared algorithms and tests are in [Analysis/spike_analysis/](Analysis/spike_analysis/); microzone code, helpers and tests are in [Analysis/microzone/](Analysis/microzone/), with its own [guide](Analysis/microzone/README.md). Keep these directories alongside the notebooks. [settings.yaml](Analysis/settings.yaml) supplies shared preprocessing, synchrony and plotting defaults; notebook-owned inputs and method controls take precedence where specified.
+
+Each configured recording folder is treated as an experiment, and its sessions as repeated measurements. Cells are matched by name within that folder; spike pairs never bridge sessions or experiments. Folder identities do not independently verify animal identities. The Pool_syn [recovery notes](Analysis/POOL_RECOVERY_NOTES.md) document its reconstruction and preserved methodological choices.
+
+For script use from the project root:
+
+```python
+import sys
+sys.path.insert(0, "Analysis")
+from spike_analysis import load_settings, load_experiments, resolve_data_folders
+
+settings = load_settings(overrides={"data": {"experiment_folders": ["/path/to/recording"]}})
+loaded = load_experiments(resolve_data_folders(settings), settings)
+```
+
+To run regression checks, install `pytest`, then use `python -m unittest discover -s tests` and `PYTHONPATH=Analysis MPLBACKEND=Agg python -m pytest -q Analysis`. These checks validate implementations; they do not establish biological detection accuracy. Generated caches, result banks and local backups remain outside the source commit.
 
 ## Build And Help
 

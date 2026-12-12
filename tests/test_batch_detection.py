@@ -215,6 +215,52 @@ class BatchDetectionTests(unittest.TestCase):
         self.assertIn('Save failed:', self.win.text_stats.toPlainText())
         self.assertIn('synthetic write failure', self.win.text_stats.toPlainText())
 
+    def test_multiple_template_selection_accumulates_deduplicates_and_restores(self):
+        for kind, prefix in (('CS', 'cs'), ('SS', 'ss')):
+            with self.subTest(kind=kind):
+                a, b = self.root/(prefix+'_a.npz'), self.root/(prefix+'_b.npz')
+                np.savez(a, **{'template_'+prefix: np.arange(9, dtype=float), 'fs_'+prefix: 1000.0})
+                np.savez(b, **{'template_'+prefix: np.arange(11, dtype=float), 'fs_'+prefix: 5000.0})
+                # Exercise the real file-dialog entry and one multi-file selection.
+                with patch('spike_detector.gui.QFileDialog.getOpenFileNames', return_value=([str(a), str(b), str(a)], '')) as picker:
+                    self.win.load_templates_for_type(kind)
+                self.assertTrue(picker.call_args.kwargs['options'] & QtWidgets.QFileDialog.Option.DontUseNativeDialog)
+                self.assertEqual(len(self.win.template_store[prefix+'_templates']), 2)
+                self.assertEqual(self.win.template_store['fs_'+prefix], [1000, 5000])
+                third = self.root/(prefix+'_c.npz')
+                np.savez(third, **{'template_'+prefix: np.arange(13, dtype=float), 'fs_'+prefix: 2000.0})
+                bad = self.root/(prefix+'_bad.npz'); bad.write_bytes(b'not an NPZ')
+                sidecar = self.root/('._'+third.name); sidecar.write_bytes(b'AppleDouble')
+                with patch.object(self.win, '_pick_file_or_folder', return_value=[str(a), str(bad), str(sidecar), str(third)]), patch('spike_detector.gui.QMessageBox.warning') as warning:
+                    self.win.load_templates_for_type(kind)
+                warning.assert_called_once()
+                self.assertEqual(len(self.win.template_store[prefix+'_templates']), 3)
+                self.assertEqual(self.win.template_store['fs_'+prefix], [1000, 5000, 2000])
+                # A failed or cancelled load must not erase the existing bank.
+                for selected in ([str(bad)], []):
+                    with patch.object(self.win, '_pick_file_or_folder', return_value=selected), patch('spike_detector.gui.QMessageBox.warning'):
+                        self.win.load_templates_for_type(kind)
+                    self.assertEqual(len(self.win.template_store[prefix+'_templates']), 3)
+        snapshot = self.win._current_settings_snapshot()
+        self.win.clear_templates()
+        self.win.load_all_settings(snapshot=snapshot, quiet=True)
+        for prefix in ('cs', 'ss'):
+            self.assertEqual(len(self.win.template_store[prefix+'_templates']), 3)
+            self.assertEqual(self.win.template_store['fs_'+prefix], [1000, 5000, 2000])
+        self.assertIn('CS [3] from 3 source(s)', self.win.lbl_template_status.text())
+        self.assertIn('SS [3] from 3 source(s)', self.win.lbl_template_status.text())
+
+    def test_metadata_sidecars_are_skipped_in_regular_and_batch_discovery(self):
+        folder = self.folders[0]
+        for name in ('._session.csv', '._session.xlsx', '._session_analyzed.npz'):
+            (folder/name).write_bytes(b'AppleDouble metadata')
+        _, names, _, issues, _ = discover_batch_sessions([str(folder)])
+        self.assertEqual(len(names), 1)
+        self.assertFalse(issues)
+        self.win.master_folder = str(folder)
+        self.win.refresh_sessions()
+        self.assertEqual(len(self.win.loaded_sessions), 1)
+
     def test_template_mode_and_dialog(self):
         self.win.tabs_detection.setCurrentIndex(1)
         wave = 5*np.exp(-.5*((np.arange(21)-10)/1.2)**2)

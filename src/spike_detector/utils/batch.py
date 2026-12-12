@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .session import load_session_path, is_excel_lock_file
+from .session import load_session_path, is_excel_lock_file, is_macos_metadata_file
 from .results import cleanup_legacy_temporaries
 
 
@@ -41,7 +41,7 @@ def discover_batch_sessions(paths, default_fs=1000.0, time_unit='auto'):
             continue
         count = 0
         for source in files:
-            if (not source.is_file() or is_excel_lock_file(source) or
+            if (not source.is_file() or is_excel_lock_file(source) or is_macos_metadata_file(source) or
                     source.suffix.lower() not in {'.csv', '.xlsx', '.npz'}):
                 continue
             try:

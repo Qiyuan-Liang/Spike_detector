@@ -63,7 +63,7 @@ from .utils.processing import (
     _select_event_bank,
 )
 from .utils.denoise import default_denoise_config, adaptive_wavelet_denoise
-from .utils.session import (load_session_path, is_excel_lock_file,
+from .utils.session import (load_session_path, is_excel_lock_file, is_macos_metadata_file,
                             _list_table_files_in_dir as list_table_files)
 from .utils.export import save_figure_with_dialog
 from .utils.event_metrics import event_dff_percent, peth_edges, session_time_courses
@@ -78,7 +78,7 @@ from .utils.boundaries import observation_bounds, observation_mask, protected_pr
 from .utils.saved_session import load_saved_detection_folder, load_saved_detection, json_safe
 from .utils.results import TemporaryDetectionStore, cleanup_legacy_temporaries, output_paths, publish_detection
 
-APP_VERSION = '3.6.51'
+APP_VERSION = '3.6.54'
 
 
 # Keep input help in one place so the same setting reads consistently in the
@@ -1891,6 +1891,8 @@ class MainWindow(QtWidgets.QMainWindow):
         lay_template.setAlignment(ALIGN_TOP)
         btn_load_cs = QtWidgets.QPushButton('Load CS templates')
         btn_load_ss = QtWidgets.QPushButton('Load SS templates')
+        for button in (btn_load_cs, btn_load_ss):
+            button.setToolTip('Select multiple NPZ files with Ctrl/Command or Shift. Adds to the existing bank; duplicate files are ignored. Clear removes both banks.')
         btn_clear_templates = QtWidgets.QPushButton('Clear')
         btn_clear_templates.setToolTip('Clear both CS and SS template banks.')
         btn_view_tpl = QtWidgets.QPushButton('View')
@@ -2280,7 +2282,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _read_template_npz(self, npz_path):
         out = {'cs_list': [], 'ss_list': [], 'fs_cs_list': [], 'fs_ss_list': []}
         try:
-            d = np.load(npz_path, allow_pickle=True)
+            with np.load(npz_path, allow_pickle=True) as archive:
+                d = {key: archive[key] for key in ('fs', 'fs_cs', 'fs_ss',
+                     'template_cs', 'cs_waveforms', 'template_ss', 'ss_waveforms') if key in archive}
         except Exception:
             return out
 
@@ -2337,41 +2341,45 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.template_store['ss_sources'].append(source_path)
 
     def _pick_file_or_folder(self, caption):
-        fpaths, _ = QFileDialog.getOpenFileNames(self, caption + ' (single/multiple files)', os.path.expanduser('~'), 'NPZ Files (*.npz)')
+        fpaths, _ = QFileDialog.getOpenFileNames(
+            self, caption + ' — select one or more NPZ files',
+            os.path.expanduser('~'), 'NPZ Files (*.npz)',
+            options=QFileDialog.Option.DontUseNativeDialog)
         if fpaths and len(fpaths) > 0:
             return list(fpaths)
         return []
 
     def load_templates_for_type(self, spike_type='CS'):
-        p = self._pick_file_or_folder(f'Load {spike_type} templates')
-        if not p:
+        selected = self._pick_file_or_folder(f'Load {spike_type} templates')
+        if not selected:
             return
-        if spike_type == 'CS':
-            self.params['TEMPLATE_CS_SELECTED_GROUPS'] = None
-            self.template_store['cs_templates'] = []
-            self.template_store['fs_cs'] = []
-            self.template_store['cs_sources'] = []
-        else:
-            self.params['TEMPLATE_SS_SELECTED_GROUPS'] = None
-            self.template_store['ss_templates'] = []
-            self.template_store['fs_ss'] = []
-            self.template_store['ss_sources'] = []
-
-        if isinstance(p, (list, tuple)):
-            files = [fp for fp in p if isinstance(fp, str) and fp.lower().endswith('.npz') and os.path.isfile(fp)]
-        elif isinstance(p, str) and os.path.isfile(p):
-            files = [p]
-        elif isinstance(p, str) and os.path.isdir(p):
-            files = sorted(glob.glob(os.path.join(p, '*.npz')))
-        else:
-            files = []
-        if len(files) == 0:
-            QMessageBox.warning(self, 'No templates', 'No NPZ template files selected/found.')
-            return
-        for fp in files:
+        if isinstance(selected, str):
+            selected = (sorted(glob.glob(os.path.join(selected, '*.npz')))
+                        if os.path.isdir(selected) else [selected])
+        prefix = spike_type.lower()
+        existing = {os.path.realpath(fp) for fp in self.template_store[f'{prefix}_sources']}
+        additions, skipped = [], []
+        seen = set(existing)
+        for value in selected:
+            fp = os.path.realpath(os.fspath(value))
+            if is_macos_metadata_file(fp) or fp in seen:
+                continue
+            seen.add(fp)
+            if not fp.lower().endswith('.npz') or not os.path.isfile(fp):
+                skipped.append(f'{os.path.basename(fp)}: not an available NPZ file')
+                continue
             info = self._read_template_npz(fp)
+            if not info[f'{prefix}_list']:
+                skipped.append(f'{os.path.basename(fp)}: no usable {spike_type} templates')
+                continue
+            additions.append((fp, info))
+        for fp, info in additions:
             self._merge_templates_for_type(spike_type, info, fp)
+        if additions:
+            self.params[f'TEMPLATE_{spike_type}_SELECTED_GROUPS'] = None
         self.update_template_status_label()
+        if skipped:
+            QMessageBox.warning(self, 'Skipped Template Files', '\n'.join(skipped))
 
     def clear_templates(self):
         if getattr(self, '_detection_running', False):
@@ -5380,6 +5388,10 @@ class DetectionViewerDialog(QtWidgets.QDialog):
         layout.addLayout(control_row)
         self.lbl_candidate_info = QtWidgets.QLabel('')
         self.lbl_candidate_info.setWordWrap(True)
+        self.lbl_candidate_info.setToolTip(
+            'Green horizontal bars show measured CS FWHM between the half-height crossings. '
+            'Hollow green diamonds mark retained CS events whose FWHM is unavailable; '
+            'their symbol size does not represent a duration.')
         layout.addWidget(self.lbl_candidate_info)
         layout.addWidget(self.canvas)
         # Make info (ctrl_bottom) taller by increasing its stretch relative to canvas.
@@ -5666,7 +5678,7 @@ class DetectionViewerDialog(QtWidgets.QDialog):
                     if qc:
                         width_removed = qc['width_rejected']
                     losses += f", amplitude SNR rejected {qc.get('amplitude_rejected', 0)}, SNR unavailable {qc.get('amplitude_unavailable', 0)}"
-                    uncertain_label = (f'{width_uncertain} (short green dashes)' if spike_type == 'CS'
+                    uncertain_label = (f'{width_uncertain} (hollow green diamonds; FWHM unavailable)' if spike_type == 'CS'
                                        else str(width_uncertain))
                     messages.append(f"{spike_type}: {losses}, "
                         f"spacing rejected {info.get('refractory_rejected', 0)}, "
@@ -5806,11 +5818,13 @@ class DetectionViewerDialog(QtWidgets.QDialog):
                                      transform=marker_transform, gid='cs_event_marker',
                                      color=colors.get('cs_trace', '#009E73'), lw=_get_linewidth(3))
             else:
-                # A short screen-space dash marks a retained CS whose physical
-                # FWHM is uncertain; its length does not encode a measured width.
-                self.ax_raw_bot.plot([t[p]], [y], marker='_', ls='None', markersize=12,
+                # Use a distinct point symbol for unavailable widths. A fixed
+                # screen-space dash looks like a broad measured FWHM when the
+                # viewer is zoomed out (e.g. a 10-second window).
+                self.ax_raw_bot.plot([t[p]], [y], marker='D', ls='None', markersize=4,
+                                     markerfacecolor='none', clip_on=False,
                                      transform=marker_transform, gid='cs_event_marker',
-                                     markeredgewidth=_get_linewidth(3),
+                                     markeredgewidth=_get_linewidth(1.2),
                                      color=colors.get('cs_trace', '#009E73'))
 
         for a in [self.ax_raw_top, self.ax_cs, self.ax_ss, self.ax_raw_bot]:

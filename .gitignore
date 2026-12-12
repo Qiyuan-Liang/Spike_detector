@@ -16,3 +16,6 @@ dist/
 *.spec.bak
 .DS_Store
 *.log
+
+# Generated microzone experiments stay on disk, separate from versioned code.
+Analysis/microzone/outputs/

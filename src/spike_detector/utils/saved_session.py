@@ -2,7 +2,10 @@
 from pathlib import Path
 import copy
 import json
+import pickle
+import zipfile
 import numpy as np
+from .session import is_macos_metadata_file
 from .validation import validate_session
 from .processing import estimate_noise_mad
 from .boundaries import observation_mask
@@ -254,7 +257,9 @@ def load_saved_detection_folder(folder):
         source_folder = folder
     else:
         result_dir, source_folder = folder, folder
-    files = sorted([*result_dir.glob('*_analyzed.npz'), *result_dir.glob('*_labels.npz')])
+    files = sorted(path for pattern in ('*_analyzed.npz', '*_labels.npz')
+                   for path in result_dir.glob(pattern)
+                   if path.is_file() and not is_macos_metadata_file(path))
     # A manual revision replaces the automatic view for that recording, never doubles it.
     latest = {}
     for path in files:
@@ -276,7 +281,8 @@ def load_saved_detection_folder(folder):
             data.update(source_folder=str(source_folder), session_name=name,
                         session_path=str(next((p for p in sources if p.is_file()), path)))
             loaded[name] = data
-        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, IndexError,
+                EOFError, pickle.UnpicklingError, zipfile.BadZipFile) as exc:
             issues.append(f'{path.name}: {exc}')
     if not loaded:
         raise ValueError('No compatible saved detections found.\n'+'\n'.join(issues[:5]))

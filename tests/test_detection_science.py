@@ -635,8 +635,27 @@ class ScienceGuiTests(unittest.TestCase):
         markers = [line for line in viewer.ax_raw_bot.lines
                    if line.get_color() == self.win.colors.get('cs_trace', '#009E73')]
         self.assertEqual(len(markers), 2)
-        self.assertEqual(sum(line.get_marker() == '_' for line in markers), 1)
+        # Unavailable FWHM must not look like a measured duration: the old
+        # 12-point dash appeared wider than genuine CS bars when zoomed out.
+        for window_ms in (100, 1000, 10000):
+            viewer.spin_window.setValue(window_ms)
+            viewer.plot_detection()
+            markers = [line for line in viewer.ax_raw_bot.lines
+                       if line.get_gid() == 'cs_event_marker']
+            self.assertEqual(len(markers), 2)
+            measured, uncertain = markers
+            np.testing.assert_allclose(measured.get_xdata(), [48, 52])
+            self.assertEqual(measured.get_marker(), 'None')
+            np.testing.assert_allclose(uncertain.get_xdata(), [100])
+            self.assertEqual(uncertain.get_linestyle(), 'None')
+            self.assertEqual(uncertain.get_marker(), 'D')
+            self.assertEqual(uncertain.get_markerfacecolor(), 'none')
+            self.assertLessEqual(uncertain.get_markersize(), 4)
+            self.assertFalse(uncertain.get_clip_on())
         self.assertIn('width uncertain 1', viewer.lbl_candidate_info.text())
+        self.assertIn('FWHM unavailable', viewer.lbl_candidate_info.text())
+        self.assertIn('half-height crossings', viewer.lbl_candidate_info.toolTip())
+        self.assertTrue(np.isnan(result['event_widths_cs'][1]['fwhm_ms']))
         viewer.close()
 
     def test_template_matching_retains_narrow_spike_without_minimum_width_gate(self):

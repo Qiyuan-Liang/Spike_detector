@@ -27,7 +27,9 @@ analysis = Analysis(
         'sklearn.metrics',
     ],
     hookspath=[],
-    hooksconfig={},
+    # savefig selects these exporters dynamically; GUI-backend auto-detection
+    # alone omits SVG/PDF from frozen applications. Agg supplies PNG/JPEG.
+    hooksconfig={'matplotlib': {'backends': ['QtAgg', 'Agg', 'SVG', 'PDF']}},
     runtime_hooks=[],
     excludes=['PySide6', 'PyQt5'],
     noarchive=False,
